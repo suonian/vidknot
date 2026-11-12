@@ -51,7 +51,10 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from record_suite_run import (  # noqa: E402
     commit_binding_violations,
     commit_tree_digest,
+    commit_tree_object_id,
     product_tree_digest,
+    scope_publication,
+    scope_publication_violations,
 )
 
 # The badge is a shields.io URL. The count lives in the path segment
@@ -425,6 +428,26 @@ def test_the_badge_word_passed_is_backed_by_a_run_of_this_tree() -> None:
     binding = binding_violations(receipt)
     assert not binding, (
         "the recorded run's commit does not name the tree it measured:\n" + "\n".join(binding)
+    )
+
+    # The receipt must publish the scope it measured, so a reader can
+    # check the count instead of trusting it. This is the check our own
+    # published number failed: we stated a file count in a message
+    # that no reader could reconcile with the tree, because the count
+    # and the rule that produced it were never published together.
+    scope_violations = scope_publication_violations(receipt, scope_publication(ROOT))
+    assert not scope_violations, (
+        "the recorded run does not publish the scope it measured:\n"
+        + "\n".join(scope_violations)
+    )
+
+    # The receipt must name the tree, not only the digest over it. The
+    # digest says two trees cover the same bytes under the same rule; the
+    # tree object id says which tree was measured.
+    tree_object = commit_tree_object_id(ROOT, receipt.get("commit") or "")
+    assert receipt.get("commit_tree_object_id") == tree_object, (
+        "the receipt publishes tree object id %r but its commit resolves to %r"
+        % (receipt.get("commit_tree_object_id"), tree_object)
     )
 
 

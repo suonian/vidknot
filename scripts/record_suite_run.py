@@ -160,8 +160,8 @@ def _excluded(rel: str, declaration: dict) -> bool:
     return False
 
 
-def _scope_paths(root: Path) -> list[str]:
-    """The tracked files a run measures, in a stable order.
+def _scope_paths_for(root: Path, declaration: dict) -> list[str]:
+    """The tracked files a declaration covers, in a stable order.
 
     Tracked only, and only what git knows about. A file that git does
     not track is not part of the tree a receipt names, so a build
@@ -184,8 +184,11 @@ def _scope_paths(root: Path) -> list[str]:
     its own digest could never be written. That exclusion is declared
     in the same file as everything else, so it is visible rather than
     implied.
+
+    The declaration is a parameter, not read from the tree, so the same
+    tree can be counted under an older rule. That is what lets a
+    reader separate a scope change from a tree change.
     """
-    declaration = _scope_declaration(root)
     roots = list(declaration.get("include_roots") or ())
     files = list(declaration.get("include_paths") or ())
     if not roots and not files:
@@ -206,6 +209,11 @@ def _scope_paths(root: Path) -> list[str]:
             continue
         paths.append(rel)
     return sorted(paths)
+
+
+def _scope_paths(root: Path) -> list[str]:
+    """The tracked files a run measures, in a stable order."""
+    return _scope_paths_for(root, _scope_declaration(root))
 
 
 def scope_version(root: Path) -> str | None:
@@ -443,6 +451,116 @@ def run_suite(root: Path = ROOT) -> tuple[int, str]:
     return proc.returncode, proc.stdout + proc.stderr
 
 
+def _previous_scope_declaration(root: Path) -> dict | None:
+    """The scope rule as it stood before the current one, or None.
+
+    Read from the history rather than restated here, so the older rule
+    that a reader needs in order to compare two readings is the one
+    that was actually in force, not a copy of it that can drift.
+
+    The commits that touched the declaration are walked newest first,
+    and the first one carrying a different rule is the previous rule.
+    The commit that last changed the declaration carries the current
+    rule and is skipped.
+    """
+    proc = subprocess.run(
+        ["git", "-C", str(root), "log", "--format=%H", "--", SCOPE_DECLARATION_PATH],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        return None
+    current = _scope_declaration(root)
+    for commit in proc.stdout.split():
+        older = _commit_scope_declaration(root, commit)
+        if older and older != current:
+            return older
+    return None
+
+
+def commit_tree_object_id(root: Path, commit: str) -> str | None:
+    """The git tree object id of a commit, or None when it has none.
+
+    The scope digest answers a narrower question than a reader thinks
+    it answers. It says two trees cover the same files with the same
+    bytes under the same rule; it does not say they are the same tree.
+    Two commits can differ in a file outside the scope -- a README, a
+    license -- and still resolve to one scope digest. That is not a
+    defect in the digest, it is what the digest is for, but a receipt
+    that carries only the digest leaves a reader unable to tell which
+    of the two trees a run actually measured.
+
+    So the receipt carries the tree object id as a second, independent
+    column. A reader who holds the commit can resolve the tree object
+    from the commit alone, with no working tree involved, and check the
+    two columns against each other: equal digests with different tree
+    object ids mean the scope agreed while the tree did not, and the
+    receipt is describing one of them rather than both.
+    """
+    if not commit:
+        return None
+    proc = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "%s^{tree}" % commit],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        return None
+    value = proc.stdout.strip()
+    return value or None
+
+
+def scope_publication(root: Path = ROOT) -> dict:
+    """The scope, published as data: what the count covers and what it excludes.
+
+    A count on its own cannot be checked. A reader who holds the tree
+    computes the count under their own reading of the scope, and if the
+    two numbers differ there is no way to tell whether the scope changed
+    or the tree did. So the receipt publishes the count together with
+    the two lists that produce it, and a scope version bump that moves
+    either list moves the count with it.
+
+    The count is also published against the previous rule, so the delta
+    between the two is readable rather than inferred. A reader comparing
+    two readings can then separate the two causes: a count that moved
+    with an unchanged scope is a tree change, and a count that moved
+    with a changed scope is a scope change, and the published delta
+    says how much of the move the scope accounts for.
+    """
+    declaration = _scope_declaration(root)
+    publication = {
+        "scope_file_count": len(_scope_paths(root)),
+        "scope_include_roots": list(declaration.get("include_roots") or ()),
+        "scope_include_paths": list(declaration.get("include_paths") or ()),
+        "scope_exclude_paths": list(declaration.get("exclude_paths") or ()),
+        "scope_exclude_path_patterns": list(declaration.get("exclude_path_patterns") or ()),
+    }
+    previous = _previous_scope_declaration(root)
+    if previous:
+        previous_count = len(_scope_paths_for(root, previous))
+        publication["scope_previous_version"] = previous.get("scope_version")
+        publication["scope_file_count_previous_rule"] = previous_count
+        publication["scope_file_count_delta"] = publication["scope_file_count"] - previous_count
+    return publication
+
+
+def scope_publication_violations(receipt: dict, expected: dict) -> list[str]:
+    """Every way the receipt can fail to publish the scope it measured.
+
+    Pure, so the checks built on it can be proven to go red on a wrong
+    receipt instead of only ever confirming a right one.
+    """
+    violations: list[str] = []
+    for key, value in expected.items():
+        if key not in receipt:
+            violations.append("the receipt does not publish %s" % key)
+        elif receipt[key] != value:
+            violations.append(
+                "the receipt publishes a %s that is not the one the run measured" % key
+            )
+    return violations
+
+
 def receipt(root: Path = ROOT) -> dict:
     """One receipt: what the suite collected, and what actually happened."""
     returncode, output = run_suite(root)
@@ -450,7 +568,7 @@ def receipt(root: Path = ROOT) -> dict:
     commit = _git_commit(root)
     measured = product_tree_digest(root)
     committed = commit_tree_digest(root, commit) if commit else None
-    return {
+    receipt_data = {
         "collected": collect_count(root),
         "passed": counters["passed"],
         "failed": counters["failed"],
@@ -467,10 +585,13 @@ def receipt(root: Path = ROOT) -> dict:
         "commit": commit,
         "product_tree_digest": measured,
         "commit_tree_digest": committed,
+        "commit_tree_object_id": commit_tree_object_id(root, commit) if commit else None,
         "scope_version": scope_version(root),
         "criterion_version": criterion_version(root),
         "workspace_clean": bool(committed) and committed == measured,
     }
+    receipt_data.update(scope_publication(root))
+    return receipt_data
 
 
 def write_receipt(root: Path = ROOT) -> dict:
