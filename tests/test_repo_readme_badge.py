@@ -52,6 +52,7 @@ from record_suite_run import (  # noqa: E402
     commit_binding_violations,
     commit_tree_digest,
     commit_tree_object_id,
+    eol_policy_violations,
     product_tree_digest,
     scope_publication,
     scope_publication_violations,
@@ -439,6 +440,17 @@ def test_the_badge_word_passed_is_backed_by_a_run_of_this_tree() -> None:
     assert not scope_violations, (
         "the recorded run does not publish the scope it measured:\n"
         + "\n".join(scope_violations)
+    )
+
+    # The receipt must say under which line-ending policy it measured.
+    # The two digest columns are equal on the machine that measured them
+    # and unequal on a reader whose checkout rewrites the bytes, so the
+    # equality is a property of the reader's settings unless the tree
+    # declares one and the receipt records it.
+    eol_violations = eol_policy_violations(receipt, ROOT)
+    assert not eol_violations, (
+        "the recorded run does not declare the line-ending policy it measured "
+        "under:\n" + "\n".join(eol_violations)
     )
 
     # The receipt must name the tree, not only the digest over it. The

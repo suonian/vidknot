@@ -42,6 +42,13 @@ SCOPE_DECLARATION_PATH = "tests/digest_scope.json"
 # The published criterion, whose version the receipt names.
 CRITERION_PATH = "tests/fixtures/agent_reliability/criterion_v0_3.yaml"
 
+# The file that declares how text files are checked out. Without it, a
+# reader who clones with core.autocrlf=true gets CRLF bytes, and every
+# digest we publish describes the reader's checkout policy rather than
+# the tree. The receipt records what was declared at measurement time, so
+# a reader can tell a declared tree from an undeclared one.
+EOL_POLICY_PATH = ".gitattributes"
+
 COLLECTED_RE = re.compile(r"(\d+) tests collected")
 PASSED_RE = re.compile(r"(\d+) passed")
 FAILED_RE = re.compile(r"(\d+) failed")
@@ -478,6 +485,85 @@ def _previous_scope_declaration(root: Path) -> dict | None:
     return None
 
 
+def declared_eol_policy(root: Path) -> str | None:
+    """The line-ending policy the tree declares, or None when it declares none.
+
+    The declaration is read from the tree itself, so a reader holding the
+    tree can recompute it and compare it with the receipt. A tree that
+    declares nothing is not the same as a tree that declares LF, and the
+    receipt has to be able to tell the two apart: the first is a tree
+    whose bytes depend on the reader's checkout settings, the second is
+    a tree whose bytes do not.
+    """
+    path = root / EOL_POLICY_PATH
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if "eol=" in stripped:
+            return stripped
+    return None
+
+
+def core_autocrlf(root: Path) -> str | None:
+    """The core.autocrlf setting in force here, or None when it is unset.
+
+    It is a reading of the machine, not a property of the tree, and it is
+    recorded for exactly that reason: it is the setting that rewrites
+    bytes between the tree and the working tree when the tree declares
+    no policy of its own.
+    """
+    proc = subprocess.run(
+        ["git", "-C", str(root), "config", "--get", "core.autocrlf"],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        return None
+    value = proc.stdout.strip()
+    return value or None
+
+
+def eol_policy_violations(receipt: dict, root: Path = ROOT) -> list[str]:
+    """Every way the receipt's bytes depend on something it did not declare.
+
+    The two digest columns say which bytes were measured. If the tree
+    does not declare how its text files are checked out, those bytes are
+    not a property of the tree: a reader with core.autocrlf=true gets
+    different bytes from the same tree, and a receipt that asserts the
+    two digests are equal is asserting something about the reader's
+    machine rather than about the tree.
+
+    So the check reads the declaration out of the tree and compares it
+    with what the receipt recorded. A receipt that records no policy, or
+    records one the tree does not carry, is a receipt whose equality
+    claim is undeclared rather than verified.
+    """
+    violations: list[str] = []
+    recorded = receipt.get("eol_policy")
+    if not recorded:
+        violations.append(
+            "the receipt does not declare the line-ending policy it measured under"
+        )
+        return violations
+    current = declared_eol_policy(root)
+    if current is None:
+        violations.append(
+            "the tree declares no line-ending policy, so the receipt's bytes "
+            "depend on the reader's checkout settings"
+        )
+    elif current != recorded:
+        violations.append(
+            "the receipt records the line-ending policy %r but the tree declares %r"
+            % (recorded, current)
+        )
+    return violations
+
+
 def commit_tree_object_id(root: Path, commit: str) -> str | None:
     """The git tree object id of a commit, or None when it has none.
 
@@ -586,6 +672,8 @@ def receipt(root: Path = ROOT) -> dict:
         "product_tree_digest": measured,
         "commit_tree_digest": committed,
         "commit_tree_object_id": commit_tree_object_id(root, commit) if commit else None,
+        "eol_policy": declared_eol_policy(root),
+        "core_autocrlf": core_autocrlf(root),
         "scope_version": scope_version(root),
         "criterion_version": criterion_version(root),
         "workspace_clean": bool(committed) and committed == measured,

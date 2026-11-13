@@ -1,0 +1,11 @@
+# Text files are checked out with LF endings on every platform.
+#
+# Without this, a reader who clones with core.autocrlf=true gets CRLF
+# bytes, and the digests we publish for the fixture artifacts no longer
+# match what they compute from the same tree. The digest then describes
+# the checkout policy rather than the tree, and the reader is the one
+# whose arithmetic looks wrong.
+#
+# eol=lf overrides core.autocrlf for text files; binary files are left
+# alone by the "auto" detection.
+* text=auto eol=lf
