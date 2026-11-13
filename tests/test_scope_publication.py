@@ -45,14 +45,44 @@ from record_suite_run import (  # noqa: E402
     scope_publication_violations,
 )
 
-# The three selector files that the scope gained when it moved to
-# nf-scope-v0.2. They are named here so the test can state what the
-# delta is made of rather than merely that a delta exists.
+# The files the scope names one by one, because they sit outside the
+# three roots. Which of them were added by which rule version is not
+# restated here: the delta is checked against the two declarations
+# themselves, so the test cannot go stale when a version adds one.
 SELECTOR_FILES = (
     "pytest.ini",
     "pyproject.toml",
     ".github/workflows/ci.yml",
 )
+
+
+def _declaration_at(commit: str) -> dict:
+    """The scope declaration as that commit has it."""
+    proc = subprocess.run(
+        ["git", "-C", str(ROOT), "cat-file", "blob", "%s:tests/digest_scope.json" % commit],
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        return {}
+    import json
+
+    return json.loads(proc.stdout.decode("utf-8"))
+
+
+def _previous_declaration() -> dict:
+    """The rule that was in force before the current one.
+
+    It is read out of the history rather than restated, for the same
+    reason the count under it is: the delta is only meaningful if both
+    sides of it are the rules that actually were in force.
+    """
+    current = _scope_declaration(ROOT)
+    commits = _git("log", "--format=%H", "--", "tests/digest_scope.json").split()
+    for commit in commits:
+        older = _declaration_at(commit)
+        if older and older != current:
+            return older
+    return {}
 
 
 def _git(*args: str) -> str:
@@ -176,11 +206,33 @@ def test_a_scope_change_is_separable_from_a_tree_change() -> None:
         "the published delta is %r but the two counts differ by %d"
         % (delta, current - previous)
     )
-    assert delta == len(SELECTOR_FILES), (
-        "moving the selector into the scope added %d files, and the "
-        "published delta is %r; the two must agree or a reader cannot "
-        "tell what the scope change accounts for"
-        % (len(SELECTOR_FILES), delta)
+
+    # The delta must say what it is made of, and what it is made of is
+    # the difference between the two rules. So it is derived from the
+    # declarations rather than restated: a restated list goes stale the
+    # moment a version adds a file, and a stale list turns this check
+    # into one that only ever confirms the shape it was written for.
+    older = _previous_declaration()
+    assert older, "the history must carry a previous scope rule to compare against"
+    added = [
+        name
+        for name in _scope_declaration(ROOT).get("include_paths") or ()
+        if name not in (older.get("include_paths") or ())
+    ]
+    added_roots = [
+        name
+        for name in _scope_declaration(ROOT).get("include_roots") or ()
+        if name not in (older.get("include_roots") or ())
+    ]
+    assert added or added_roots, (
+        "the two rules must differ, or the delta accounts for nothing and "
+        "the reader cannot tell a scope change from a tree change"
+    )
+    assert delta == len(added) + len(added_roots), (
+        "the scope change added %d named path(s) and %d root(s), and the "
+        "published delta is %r; the two must agree or a reader cannot tell "
+        "what the scope change accounts for"
+        % (len(added), len(added_roots), delta)
     )
 
 

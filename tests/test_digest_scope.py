@@ -390,6 +390,12 @@ SELECTOR_PATHS = (
     ".github/workflows/ci.yml",
 )
 
+# The file that declares how text files are checked out. It decides what
+# bytes a run measures, so it belongs in the scope for the same reason
+# the selector does: without it, changing the declaration moves no
+# reading and two commits differing only in it are twins.
+EOL_POLICY_PATH = ".gitattributes"
+
 
 def test_the_selector_that_decides_which_tests_measure_is_inside_the_scope() -> None:
     """The rule that says which tests measure the tree must be hashed too.
@@ -493,3 +499,63 @@ def test_a_scope_without_the_selector_paths_declared_is_not_accepted() -> None:
             f"the declaration must name {name}, so the selector stays "
             f"inside the scope"
         )
+
+
+def test_the_declaration_of_the_checkout_policy_is_inside_the_scope() -> None:
+    """The rule that says what the bytes are must be hashed too.
+
+    This is the selector rule one level up again. The scope covered the
+    selector, so a change to the selector moved the digest. But the
+    file that declares how text files are checked out was outside it,
+    and that file decides what bytes the measured files have: without
+    it, a reader with core.autocrlf=true gets CRLF bytes from the same
+    tree, and two commits differing only in the declaration resolve to
+    one digest.
+
+    So the declaration is named by the scope, and this check reads it
+    back.
+    """
+    scope = set(_scope_paths(ROOT))
+    assert EOL_POLICY_PATH in scope, (
+        "the file that declares the checkout policy is outside the digest "
+        "scope, so changing the declaration moves the tree digest not at "
+        "all and a reader cannot tell the two trees apart"
+    )
+
+
+def test_changing_the_checkout_declaration_moves_the_digest() -> None:
+    """The point of the fix: a change to the declaration must be visible.
+
+    The digest is a property of the tree the run measured. If the
+    declaration is not in it, then two trees that differ only in the
+    declaration have the same digest, and the receipt cannot tell a
+    reader which checkout policy the run was measured under.
+    """
+    scope = _scope_paths(ROOT)
+    assert EOL_POLICY_PATH in scope, (
+        "the checkout declaration must be in scope for this check to mean "
+        "anything"
+    )
+
+    def real_bytes(rel: str) -> bytes:
+        try:
+            return (ROOT / rel).read_bytes()
+        except OSError:
+            return b""
+
+    def edited_bytes(rel: str) -> bytes:
+        if rel == EOL_POLICY_PATH:
+            return real_bytes(rel) + b"\n# local edit\n"
+        return real_bytes(rel)
+
+    before = _digest_over(scope, real_bytes)
+    after = _digest_over(scope, edited_bytes)
+    assert before != after, (
+        "editing the checkout declaration did not move the digest, so the "
+        "receipt cannot distinguish a tree that declares its line endings "
+        "from one that does not"
+    )
+    assert before == product_tree_digest(ROOT), (
+        "the digest computed here must equal the one the receipt uses, "
+        "otherwise this check is about a different function"
+    )
