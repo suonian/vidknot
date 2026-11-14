@@ -1,8 +1,8 @@
 {
-  "collected": 613,
-  "commit": "ab0a9dbf3d84e01998f3fb05a6da62e14c1ab7b6",
-  "commit_tree_digest": "89cf1ca4d09fc95940e0d70e16f8583dbf802e8948c7fb527d2d713248055002",
-  "commit_tree_object_id": "b9c70164984dd43e366c9f0f22dbc756d493ec9c",
+  "collected": 618,
+  "commit": "d06e5dfbc6e6332f01f955002dc6d0addc783b07",
+  "commit_tree_digest": "0e08eba90d057e4eb136efa4b130f8c7bf5f5120f64c6d28d6a89e4a4425d554",
+  "commit_tree_object_id": "348e93c6fd9c46f4cbb81c0f0b96629c93cf230c",
   "core_autocrlf": null,
   "criterion_version": "nf-v0.3",
   "deselected": 1,
@@ -13,8 +13,8 @@
   "eol_policy": "* text=auto eol=lf",
   "errors": 0,
   "failed": 0,
-  "passed": 612,
-  "product_tree_digest": "89cf1ca4d09fc95940e0d70e16f8583dbf802e8948c7fb527d2d713248055002",
+  "passed": 617,
+  "product_tree_digest": "0e08eba90d057e4eb136efa4b130f8c7bf5f5120f64c6d28d6a89e4a4425d554",
   "returncode": 0,
   "scope_exclude_path_patterns": [
     "**/__pycache__/**",
@@ -23,9 +23,9 @@
   "scope_exclude_paths": [
     "tests/suite_run_receipt.json"
   ],
-  "scope_file_count": 131,
+  "scope_file_count": 132,
   "scope_file_count_delta": 1,
-  "scope_file_count_previous_rule": 130,
+  "scope_file_count_previous_rule": 131,
   "scope_include_paths": [
     "pytest.ini",
     "pyproject.toml",
