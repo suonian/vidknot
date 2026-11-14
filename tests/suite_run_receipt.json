@@ -1,8 +1,8 @@
 {
-  "collected": 602,
-  "commit": "3aaa8f14df8741a6f7cd5d3f9602b8521fa89812",
-  "commit_tree_digest": "605a05d4c004f88470484fef9d6fbae35a4542e2d7b4f6f71f242199e8bcedeb",
-  "commit_tree_object_id": "160e6ca864c8a26b06d10dc4d15a88f8bd7a735c",
+  "collected": 610,
+  "commit": "5526068330687be26782732bc119718927395c23",
+  "commit_tree_digest": "03c05126b9baaac49ef885237e8ad9cfc892c1bd8a68d83cdbe6387e36556af2",
+  "commit_tree_object_id": "e91227cc2f3c570d0773f6bb8cf08c730d831c5f",
   "core_autocrlf": null,
   "criterion_version": "nf-v0.3",
   "deselected": 1,
@@ -13,8 +13,8 @@
   "eol_policy": "* text=auto eol=lf",
   "errors": 0,
   "failed": 0,
-  "passed": 601,
-  "product_tree_digest": "605a05d4c004f88470484fef9d6fbae35a4542e2d7b4f6f71f242199e8bcedeb",
+  "passed": 609,
+  "product_tree_digest": "03c05126b9baaac49ef885237e8ad9cfc892c1bd8a68d83cdbe6387e36556af2",
   "returncode": 0,
   "scope_exclude_path_patterns": [
     "**/__pycache__/**",
@@ -23,21 +23,22 @@
   "scope_exclude_paths": [
     "tests/suite_run_receipt.json"
   ],
-  "scope_file_count": 128,
-  "scope_file_count_delta": 3,
-  "scope_file_count_previous_rule": 125,
+  "scope_file_count": 130,
+  "scope_file_count_delta": 1,
+  "scope_file_count_previous_rule": 129,
   "scope_include_paths": [
     "pytest.ini",
     "pyproject.toml",
-    ".github/workflows/ci.yml"
+    ".github/workflows/ci.yml",
+    ".gitattributes"
   ],
   "scope_include_roots": [
     "src",
     "scripts",
     "tests"
   ],
-  "scope_previous_version": "nf-scope-v0.1",
-  "scope_version": "nf-scope-v0.2",
+  "scope_previous_version": "nf-scope-v0.2",
+  "scope_version": "nf-scope-v0.3",
   "skipped": 0,
   "workspace_clean": true
 }
