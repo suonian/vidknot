@@ -31,7 +31,7 @@ Closes #
 
 <!-- Describe the tests you ran. -->
 
-- [ ] `pytest tests/ -q` passes locally (604 tests)
+- [ ] `pytest tests/ -q` passes locally (610 tests)
 - [ ] Added new unit tests for the change
 - [ ] End-to-end verified with a real URL (describe):
 
