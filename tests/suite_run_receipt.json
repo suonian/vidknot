@@ -1,9 +1,10 @@
 {
-  "collected": 625,
-  "commit": "a407993eb060c014200b6abb6f49993ac9f4dd73",
-  "commit_tree_digest": "e6143e8515e2bd6f0b24502abd1840284fdb5d6ed9f6490473e9b6c623b5d89b",
-  "commit_tree_object_id": "0d28fecee4405c0f7bd9591cfb1e1062d9562be2",
+  "collected": 639,
+  "commit": "5b5d53d3df84736ea07553d9a512c761ed03bfa6",
+  "commit_tree_digest": "07fb9a9edd89a4923eabdad205426ddb0b2cb0388411a7afcf40b2b6c07c261c",
+  "commit_tree_object_id": "2c7a61cb2f57e58b85040e9aeeca51cc2f2d29f6",
   "core_autocrlf": null,
+  "core_autocrlf_source": "unset",
   "criterion_version": "nf-v0.3",
   "deselected": 1,
   "deselected_reason": "this test reads the receipt, so its verdict is not knowable before the receipt exists; a test that judges its own run is a detector with no negative control",
@@ -13,9 +14,10 @@
   "eol_policy": "* text=auto eol=lf",
   "errors": 0,
   "failed": 0,
-  "passed": 624,
-  "product_tree_digest": "e6143e8515e2bd6f0b24502abd1840284fdb5d6ed9f6490473e9b6c623b5d89b",
+  "passed": 638,
+  "product_tree_digest": "07fb9a9edd89a4923eabdad205426ddb0b2cb0388411a7afcf40b2b6c07c261c",
   "returncode": 0,
+  "scope_content_digest": "d577cbc4cee6002c7750dc854538835ea6e971a4c46aaaa63b1ecf7d561b7dfb",
   "scope_exclude_path_patterns": [
     "**/__pycache__/**",
     "**/*.pyc"
@@ -23,9 +25,9 @@
   "scope_exclude_paths": [
     "tests/suite_run_receipt.json"
   ],
-  "scope_file_count": 133,
+  "scope_file_count": 134,
   "scope_file_count_delta": 1,
-  "scope_file_count_previous_rule": 132,
+  "scope_file_count_previous_rule": 133,
   "scope_include_paths": [
     "pytest.ini",
     "pyproject.toml",
