@@ -54,8 +54,11 @@ from record_suite_run import (  # noqa: E402
     commit_tree_object_id,
     eol_policy_violations,
     product_tree_digest,
+    scope_content_digest,
     scope_publication,
     scope_publication_violations,
+    scope_version_binding_violations,
+    setting_source_violations,
 )
 
 # The badge is a shields.io URL. The count lives in the path segment
@@ -454,12 +457,34 @@ def test_the_badge_word_passed_is_backed_by_a_run_of_this_tree() -> None:
     )
 
     # The receipt must name the tree, not only the digest over it. The
-    # digest says two trees cover the same bytes under the same rule; the
-    # tree object id says which tree was measured.
+    # digest says two trees cover the same bytes under the same rule;
+    # the tree object id says which tree was measured.
     tree_object = commit_tree_object_id(ROOT, receipt.get("commit") or "")
     assert receipt.get("commit_tree_object_id") == tree_object, (
         "the receipt publishes tree object id %r but its commit resolves to %r"
         % (receipt.get("commit_tree_object_id"), tree_object)
+    )
+
+    # The receipt must say where the local reading came from, not only
+    # what it was: the same value read from the repository's config, the
+    # user's config, or the environment gives the same number and a
+    # different conclusion about who owns the bytes it rewrites.
+    source_violations = setting_source_violations(receipt)
+    assert not source_violations, (
+        "the recorded run does not name the source of its local reading:\n"
+        + "\n".join(source_violations)
+    )
+
+    # The receipt must carry the digest of the scope rule it measured
+    # under, so a reader can tell that two receipts saying the same
+    # scope version were measured under the same rule.
+    binding_violations = scope_version_binding_violations(receipt)
+    assert not binding_violations, (
+        "the recorded run does not bind its scope version to a rule:\n"
+        + "\n".join(binding_violations)
+    )
+    assert receipt.get("scope_content_digest") == scope_content_digest(ROOT), (
+        "the receipt's scope declaration digest is not the tree's"
     )
 
 

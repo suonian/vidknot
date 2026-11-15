@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -528,6 +529,211 @@ def core_autocrlf(root: Path) -> str | None:
     return value or None
 
 
+# The places a git setting can be read from. It is a closed set on
+# purpose: a reader who sees one of these names knows what was read,
+# and a name outside the set means the reading came from somewhere this
+# code does not know how to name.
+SETTING_SOURCES = (
+    "unset",
+    "system",
+    "global",
+    "local",
+    "command-line",
+    "environment",
+    "other",
+)
+
+
+def setting_source(
+    local: str | None,
+    global_: str | None,
+    system: str | None,
+    command_line: bool,
+    from_environment: bool,
+) -> str:
+    """The place the value in force came from, out of a closed set.
+
+    Git's precedence is system, then global, then local, then the
+    command line and the environment, so the value in force is the one
+    the closest scope to the command line supplied. That is why the
+    search runs from the closest scope backwards: a local setting
+    shadows a global one even when they disagree, and the name that
+    comes back has to be the one whose value actually won.
+
+    "unset" is a reading, not a gap: a setting that is set nowhere is
+    a fact about the machine, and a reader who cannot tell it apart
+    from "we did not look" has to assume the worst. So the set that
+    contains no value names itself.
+
+    Pure, so a check built on it can be proven to go red on a wrong
+    answer rather than only ever confirming a right one.
+    """
+    if command_line:
+        return "environment" if from_environment else "command-line"
+    for name, value in (("local", local), ("global", global_), ("system", system)):
+        if value is not None:
+            return name
+    return "unset"
+
+
+def _config_reading(root: Path, scope: str | None, key: str = "core.autocrlf") -> str | None:
+    """One setting read from one scope, or None when that scope sets none."""
+    args = ["git", "-C", str(root), "config"]
+    if scope is not None:
+        args.append("--%s" % scope)
+    args += ["--get", key]
+    proc = subprocess.run(args, capture_output=True, text=True)
+    if proc.returncode != 0:
+        return None
+    value = proc.stdout.strip()
+    return value or None
+
+
+def _config_origin(root: Path, key: str = "core.autocrlf") -> str | None:
+    """Where git says the value in force came from, or None when it is unset."""
+    proc = subprocess.run(
+        ["git", "-C", str(root), "config", "--show-origin", "--get", key],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        return None
+    origin = proc.stdout.split("\t", 1)[0].strip()
+    return origin or None
+
+
+def _environment_config_value(key: str) -> str | None:
+    """A setting the environment injects, or None when it injects none.
+
+    Git reads GIT_CONFIG_COUNT pairs of keys and values as settings,
+    and they sit above every file in precedence. A reading taken on a
+    machine where the environment injects a value is a reading of that
+    environment, not of the files, so the two have to be told apart.
+    """
+    count = os.environ.get("GIT_CONFIG_COUNT")
+    if not count:
+        return None
+    try:
+        entries = int(count)
+    except ValueError:
+        return None
+    for index in range(entries):
+        if os.environ.get("GIT_CONFIG_KEY_%d" % index) == key:
+            return os.environ.get("GIT_CONFIG_VALUE_%d" % index)
+    return None
+
+
+def core_autocrlf_source(root: Path = ROOT) -> str:
+    """Where the recorded core.autocrlf reading came from.
+
+    The value alone does not say who set it: the same setting read from
+    a repository's own config, from the user's config, or from the
+    environment produces the same number and a different conclusion
+    about who is responsible for the bytes it rewrites. So the receipt
+    records the name of the place as well as the value.
+    """
+    local = _config_reading(root, "local")
+    global_ = _config_reading(root, "global")
+    system = _config_reading(root, "system")
+    effective = _config_reading(root, None)
+    if effective is None:
+        return "unset"
+    origin = _config_origin(root)
+    if origin is not None and origin.startswith("command line"):
+        env_value = _environment_config_value("core.autocrlf")
+        from_environment = env_value is not None and env_value == effective
+        return setting_source(local, global_, system, True, from_environment)
+    for name, value in (("local", local), ("global", global_), ("system", system)):
+        if value is not None:
+            return setting_source(local, global_, system, False, False)
+    return "other"
+
+
+def setting_source_violations(receipt: dict) -> list[str]:
+    """Every way the receipt's reading and its source can fail to agree.
+
+    Two failures have the same shape: a source with no reading, and a
+    reading with no source. Both read as complete while saying nothing
+    about which of the two halves is missing, and the second one is
+    the failure that matters: a value whose origin is unnamed is a
+    value whose owner is unknown.
+
+    Pure, so the checks built on it can be proven to go red on a wrong
+    receipt rather than only ever confirming a right one.
+    """
+    violations: list[str] = []
+    source = receipt.get("core_autocrlf_source")
+    value = receipt.get("core_autocrlf")
+
+    if source is None:
+        violations.append("the receipt names no source for the local reading")
+        return violations
+    if source not in SETTING_SOURCES:
+        violations.append(
+            "the receipt names a source for the local reading that is not one of %r"
+            % (SETTING_SOURCES,)
+        )
+        return violations
+
+    if source == "unset" and value is not None:
+        violations.append(
+            "the receipt records a local reading of %r but names its source as unset"
+            % (value,)
+        )
+    if source != "unset" and value is None:
+        violations.append(
+            "the receipt names the source of the local reading as %r but records no value"
+            % (source,)
+        )
+    return violations
+
+
+def scope_content_digest(root: Path = ROOT) -> str | None:
+    """The digest of the scope declaration's own bytes, or None when unreadable.
+
+    A version number is a name, and a name can be reused: a reader
+    holding two receipts that both say the same scope version cannot
+    tell whether the rule behind it was the same rule. The declaration's
+    own digest settles that, because it is a property of the bytes
+    rather than of the label.
+    """
+    path = root / SCOPE_DECLARATION_PATH
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def scope_version_binding_violations(receipt: dict, root: Path = ROOT) -> list[str]:
+    """Every way the receipt's scope version can fail to name its rule.
+
+    The receipt names the scope version it measured under, and that
+    version is a label. A reader who wants to know whether two receipts
+    were measured under the same rule has to compare the labels, and
+    labels can be reused. So the receipt also carries the digest of the
+    declaration itself, and the two have to agree with the tree.
+
+    Pure in the receipt, so a check built on it can be proven to go red
+    on a wrong receipt rather than only ever confirming a right one.
+    """
+    violations: list[str] = []
+    recorded = receipt.get("scope_content_digest")
+    if not recorded:
+        violations.append(
+            "the receipt publishes no digest for the scope declaration it measured under"
+        )
+        return violations
+    current = scope_content_digest(root)
+    if current is None:
+        violations.append("the tree carries no scope declaration to digest")
+        return violations
+    if recorded != current:
+        violations.append(
+            "the receipt's scope declaration digest is not the one the tree carries"
+        )
+    return violations
+
+
 def eol_policy_violations(receipt: dict, root: Path = ROOT) -> list[str]:
     """Every way the receipt's bytes depend on something it did not declare.
 
@@ -674,7 +880,9 @@ def receipt(root: Path = ROOT) -> dict:
         "commit_tree_object_id": commit_tree_object_id(root, commit) if commit else None,
         "eol_policy": declared_eol_policy(root),
         "core_autocrlf": core_autocrlf(root),
+        "core_autocrlf_source": core_autocrlf_source(root),
         "scope_version": scope_version(root),
+        "scope_content_digest": scope_content_digest(root),
         "criterion_version": criterion_version(root),
         "workspace_clean": bool(committed) and committed == measured,
     }
