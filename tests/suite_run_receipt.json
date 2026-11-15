@@ -1,8 +1,8 @@
 {
-  "collected": 639,
-  "commit": "5b5d53d3df84736ea07553d9a512c761ed03bfa6",
-  "commit_tree_digest": "07fb9a9edd89a4923eabdad205426ddb0b2cb0388411a7afcf40b2b6c07c261c",
-  "commit_tree_object_id": "2c7a61cb2f57e58b85040e9aeeca51cc2f2d29f6",
+  "collected": 645,
+  "commit": "3c8a2763cc560fc25a0ed791b16f029fe01001dd",
+  "commit_tree_digest": "d13656b1d513f9e3963e447abc37887e3fc61763ee7178854a619ab180000199",
+  "commit_tree_object_id": "ecc8b23ec32e73c43717662e705648a389c7ecdb",
   "core_autocrlf": null,
   "core_autocrlf_source": "unset",
   "criterion_version": "nf-v0.3",
@@ -14,8 +14,8 @@
   "eol_policy": "* text=auto eol=lf",
   "errors": 0,
   "failed": 0,
-  "passed": 638,
-  "product_tree_digest": "07fb9a9edd89a4923eabdad205426ddb0b2cb0388411a7afcf40b2b6c07c261c",
+  "passed": 644,
+  "product_tree_digest": "d13656b1d513f9e3963e447abc37887e3fc61763ee7178854a619ab180000199",
   "returncode": 0,
   "scope_content_digest": "d577cbc4cee6002c7750dc854538835ea6e971a4c46aaaa63b1ecf7d561b7dfb",
   "scope_exclude_path_patterns": [
@@ -25,9 +25,9 @@
   "scope_exclude_paths": [
     "tests/suite_run_receipt.json"
   ],
-  "scope_file_count": 134,
+  "scope_file_count": 135,
   "scope_file_count_delta": 1,
-  "scope_file_count_previous_rule": 133,
+  "scope_file_count_previous_rule": 134,
   "scope_include_paths": [
     "pytest.ini",
     "pyproject.toml",
