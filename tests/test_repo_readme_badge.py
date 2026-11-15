@@ -477,11 +477,15 @@ def test_the_badge_word_passed_is_backed_by_a_run_of_this_tree() -> None:
 
     # The receipt must carry the digest of the scope rule it measured
     # under, so a reader can tell that two receipts saying the same
-    # scope version were measured under the same rule.
-    binding_violations = scope_version_binding_violations(receipt)
-    assert not binding_violations, (
+    # scope version were measured under the same rule. The local name
+    # here is not the module-level binding_violations above: a local
+    # assignment of that name would make the earlier call in this
+    # function an unbound local, so the two checks would never both
+    # run.
+    scope_binding_violations = scope_version_binding_violations(receipt)
+    assert not scope_binding_violations, (
         "the recorded run does not bind its scope version to a rule:\n"
-        + "\n".join(binding_violations)
+        + "\n".join(scope_binding_violations)
     )
     assert receipt.get("scope_content_digest") == scope_content_digest(ROOT), (
         "the receipt's scope declaration digest is not the tree's"
