@@ -1,8 +1,8 @@
 {
-  "collected": 645,
-  "commit": "3c8a2763cc560fc25a0ed791b16f029fe01001dd",
-  "commit_tree_digest": "d13656b1d513f9e3963e447abc37887e3fc61763ee7178854a619ab180000199",
-  "commit_tree_object_id": "ecc8b23ec32e73c43717662e705648a389c7ecdb",
+  "collected": 652,
+  "commit": "a0819c477f4a30046ce2b0624a2c0b0ece54c121",
+  "commit_tree_digest": "f08fe1eccbd9365f6ed4645515a3f3c742962c3a2016a365002cc83cfa10d73c",
+  "commit_tree_object_id": "c3be67b43c03a418afccb6a9d836ec524975645e",
   "core_autocrlf": null,
   "core_autocrlf_source": "unset",
   "criterion_version": "nf-v0.3",
@@ -14,8 +14,8 @@
   "eol_policy": "* text=auto eol=lf",
   "errors": 0,
   "failed": 0,
-  "passed": 644,
-  "product_tree_digest": "d13656b1d513f9e3963e447abc37887e3fc61763ee7178854a619ab180000199",
+  "passed": 651,
+  "product_tree_digest": "f08fe1eccbd9365f6ed4645515a3f3c742962c3a2016a365002cc83cfa10d73c",
   "returncode": 0,
   "scope_content_digest": "d577cbc4cee6002c7750dc854538835ea6e971a4c46aaaa63b1ecf7d561b7dfb",
   "scope_exclude_path_patterns": [
