@@ -68,16 +68,47 @@ class _ScopeWalker(ast.NodeVisitor):
     def visit_Nonlocal(self, node: ast.Nonlocal) -> None:
         self.declared_global.update(node.names)
 
+    def visit_alias(self, node: ast.alias) -> None:
+        """An import inside a function binds its name locally.
+
+        `import a.b` binds `a`, `from x import y` binds `y`, and
+        `from x import y as z` binds `z`. A star import binds names
+        that cannot be named from here, so it is left alone: the names
+        it brings in are not knowable at this level.
+        """
+        name = (node.asname or node.name).split(".")[0]
+        if name == "*":
+            return None
+        self.events.append((node.lineno, node.col_offset, "bind", name))
+
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        """A nested function's name binds in the enclosing function.
+
+        The body is not descended into: that body has its own scope,
+        and its names are judged when the nested function itself is
+        read. The name of the nested function, though, is bound in the
+        scope being read, so a read of it placed before the definition
+        is the same shape of error this check exists for.
+        """
+        self.events.append((node.lineno, node.col_offset, "bind", node.name))
         return None
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self.events.append((node.lineno, node.col_offset, "bind", node.name))
         return None
 
     def visit_Lambda(self, node: ast.Lambda) -> None:
         return None
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        """A nested class's name binds in the enclosing function.
+
+        The class body is not descended into: that body has its own
+        namespace, and a name bound in it is an attribute of the class,
+        not a local of the enclosing function. The name of the class
+        itself, though, is bound in the scope being read.
+        """
+        self.events.append((node.lineno, node.col_offset, "bind", node.name))
         return None
 
     def visit_ListComp(self, node: ast.ListComp) -> None:
@@ -371,4 +402,148 @@ def test_the_check_is_not_green_while_the_comparison_returns_nothing() -> None:
     assert shadowed_reads(source), (
         "the real check did not find the read before the binding, so the "
         "control proves nothing about it"
+    )
+
+
+def test_an_import_read_before_the_import_is_caught() -> None:
+    """Mutation proof: a function-local import binds a local name.
+
+    An import inside a function makes the imported name local to that
+    function for its whole body, so reading it before the import
+    statement is an UnboundLocalError rather than a lookup. This check
+    reads that binding form, so the read before the binding is
+    reported.
+    """
+    source = (
+        "def caller():\n"
+        "    value = os.path.join('a', 'b')\n"
+        "    import os\n"
+        "    return value\n"
+    )
+    findings = shadowed_reads(source)
+    assert any("os" in finding for finding in findings), (
+        "a read before a function-local import was not reported; findings "
+        "were: %s" % findings
+    )
+
+
+def test_a_from_import_read_before_the_import_is_caught() -> None:
+    """Mutation proof: `from x import y` binds y locally as well.
+
+    The bound name is the imported one, not the module it came from,
+    so `from pathlib import Path` makes `Path` local and a read of
+    `Path` before that statement is the same shape of error.
+    """
+    source = (
+        "def caller():\n"
+        "    value = Path('.')\n"
+        "    from pathlib import Path\n"
+        "    return value\n"
+    )
+    findings = shadowed_reads(source)
+    assert any("Path" in finding for finding in findings), (
+        "a read before a function-local from-import was not reported; "
+        "findings were: %s" % findings
+    )
+
+
+def test_an_import_aliased_to_another_name_is_caught() -> None:
+    """Mutation proof: the bound name of an aliased import is the alias.
+
+    `import pathlib as p` binds `p`, so a read of `p` before the
+    statement is the error, while `pathlib` itself is never local.
+    """
+    source = (
+        "def caller():\n"
+        "    value = p.join('a')\n"
+        "    import pathlib as p\n"
+        "    return value\n"
+    )
+    findings = shadowed_reads(source)
+    assert any("'p'" in finding for finding in findings), (
+        "a read before an aliased function-local import was not reported; "
+        "findings were: %s" % findings
+    )
+
+
+def test_a_nested_function_read_before_its_definition_is_caught() -> None:
+    """Mutation proof: a nested function's name binds in its parent.
+
+    The name of a function defined inside another function is bound in
+    the enclosing function, so calling it before the definition is an
+    UnboundLocalError.
+    """
+    source = (
+        "def caller():\n"
+        "    value = helper()\n"
+        "    def helper():\n"
+        "        return 1\n"
+        "    return value\n"
+    )
+    findings = shadowed_reads(source)
+    assert any("helper" in finding for finding in findings), (
+        "a read before a nested function's definition was not reported; "
+        "findings were: %s" % findings
+    )
+
+
+def test_a_nested_class_read_before_its_definition_is_caught() -> None:
+    """Mutation proof: a nested class's name binds in its parent.
+
+    The name of a class defined inside another function is bound in
+    the enclosing function, so using it before the definition is an
+    UnboundLocalError.
+    """
+    source = (
+        "def caller():\n"
+        "    value = Holder()\n"
+        "    class Holder:\n"
+        "        pass\n"
+        "    return value\n"
+    )
+    findings = shadowed_reads(source)
+    assert any("Holder" in finding for finding in findings), (
+        "a read before a nested class's definition was not reported; "
+        "findings were: %s" % findings
+    )
+
+
+def test_a_name_bound_in_a_class_body_is_not_local_to_the_function() -> None:
+    """Mutation proof: a class body is its own namespace.
+
+    A name bound in the body of a class is an attribute of that class,
+    not a local of the function the class is written in. Reading such a
+    name is a lookup that fails with NameError when it is absent, not
+    an UnboundLocalError, so it is not a finding.
+    """
+    source = (
+        "def caller():\n"
+        "    value = helper\n"
+        "    class Holder:\n"
+        "        helper = 1\n"
+        "    return value\n"
+    )
+    findings = shadowed_reads(source)
+    assert not any("helper" in finding for finding in findings), (
+        "a name bound in a class body was treated as local to the "
+        "enclosing function; findings were: %s" % findings
+    )
+
+
+def test_a_star_import_is_not_treated_as_a_binding() -> None:
+    """Mutation proof: a star import's names are not knowable here.
+
+    `from x import *` binds names that cannot be read off this level,
+    so the check must not treat the star as the name of a local.
+    """
+    source = (
+        "def caller():\n"
+        "    value = join('a')\n"
+        "    from os.path import *\n"
+        "    return value\n"
+    )
+    findings = shadowed_reads(source)
+    assert not any("*" in finding for finding in findings), (
+        "a star import was treated as a named binding; findings were: %s"
+        % findings
     )
