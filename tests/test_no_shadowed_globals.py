@@ -43,6 +43,11 @@ The forms that make a name local to the enclosing function:
     function;
   - `nested class`, which binds its own name in the enclosing function;
   - `walrus assignment`, which binds in the enclosing function;
+  - `walrus assignment in a comprehension`, which binds in the
+    enclosing function too even though the comprehension has a scope of
+    its own: PEP 572 gives an assignment expression the scope around
+    it, so a read of that name before the comprehension runs is an
+    UnboundLocalError rather than a lookup;
   - `type alias`, which binds the alias name, where the interpreter has
     that statement;
   - `match capture`, `match class capture`, `match star capture`,
@@ -52,11 +57,33 @@ The forms that make a name local to the enclosing function:
 The forms that do not, and must not be read as one:
 
   - `comprehension target`, because a comprehension has a scope of its
-    own;
+    own: the target binds there, and a read of that name outside the
+    comprehension is an ordinary lookup;
   - `lambda parameter`, for the same reason;
   - `class body binding`, because a class body is its own namespace;
   - `global declaration`;
   - `wildcard capture`, `case _`, which binds nothing.
+
+How the interpreter is asked
+
+A form that makes a name local is one thing; how that is established
+is another. A code object answers it on some versions and not on
+others: 3.12 inlines list comprehensions, so from there the
+comprehension's iteration variable is listed among the enclosing
+scope's local names even though a read of that name outside the
+comprehension is still an ordinary lookup of the module-level name.
+The interpreter does not behave that way -- a read of that name is
+still a lookup on 3.12 and on 3.14 -- so the code object cannot be
+asked, and the interpreter is asked by running it instead.
+
+Two questions are asked of each form, and they are different
+questions. Whether reading the name before the binding is an error is
+asked by running the function, because that is the error this check
+predicts: the interpreter either raises UnboundLocalError or it does
+not. Whether the form makes the name local to the scope is asked the
+same way, with one exception: a parameter is bound before the body
+runs, so there is no earlier read that could be wrong, and the scope's
+own code object is asked whether the name is one of its parameters.
 
 Where a definition is read
 
@@ -272,6 +299,17 @@ BINDING_FORMS = (
         "    value = helper\n"
         "    (helper := 1)\n"
         "    return value\n",
+        "caller",
+        "caller",
+        "helper",
+        True,
+        (3, 8),
+    ),
+    (
+        "walrus assignment in a comprehension",
+        "def caller():\n"
+        "    value = helper\n"
+        "    return [(helper := 1) for _ in range(3)]\n",
         "caller",
         "caller",
         "helper",
@@ -566,6 +604,32 @@ READ_SITES = (
 )
 
 
+def _assignment_targets(node: ast.AST) -> list[ast.Name]:
+    """The names an assignment expression binds in the enclosing scope.
+
+    An assignment expression inside a comprehension binds in the
+    scope around the comprehension, not in the comprehension's own
+    scope, so the name it binds is local to the enclosing function.
+
+    A lambda has a scope of its own: an assignment expression in a
+    lambda body binds there, so that body is not read here. Its
+    default values are evaluated where the lambda is defined, so an
+    assignment expression in one of those does bind in the enclosing
+    scope and is read here.
+    """
+    targets: list[ast.Name] = []
+    stack: list[ast.AST] = list(ast.iter_child_nodes(node))
+    while stack:
+        current = stack.pop()
+        if isinstance(current, ast.Lambda):
+            stack.extend(ast.iter_child_nodes(current.args))
+            continue
+        if isinstance(current, ast.NamedExpr) and isinstance(current.target, ast.Name):
+            targets.append(current.target)
+        stack.extend(ast.iter_child_nodes(current))
+    return targets
+
+
 class _ScopeWalker(ast.NodeVisitor):
     """The reads and the bindings of one function scope.
 
@@ -761,10 +825,20 @@ class _ScopeWalker(ast.NodeVisitor):
         enclosing scope, so that is the only part read here. Reading
         the target as a binding of the enclosing function would make
         every comprehension look like a shadowing read.
+
+        An assignment expression is the one thing in a comprehension
+        that does bind in the enclosing function. PEP 572 gives it the
+        scope around the comprehension, so the name it binds is local
+        to that function and a read of the name before the
+        comprehension runs is an UnboundLocalError rather than a
+        lookup. Its target is therefore read here as a binding of the
+        enclosing function, and nothing else in the comprehension is.
         """
         generators = getattr(node, "generators", [])
         if generators:
             self.visit(generators[0].iter)
+        for target in _assignment_targets(node):
+            self.events.append((target.lineno, target.col_offset, "bind", target.id))
         return None
 
 
@@ -1423,6 +1497,21 @@ def _runtime_raises_unbound_local(source: str, entry_name: str) -> bool:
     return False
 
 
+def _is_parameter(code: "types.CodeType", name: str) -> bool:
+    """Whether the name is one of the scope's own parameters.
+
+    A parameter is bound before the body runs, so there is no earlier
+    read of it that could be wrong and no UnboundLocalError to see.
+    This is the one place the scope's code object is asked about the
+    name, because it is the one place the code object and the
+    interpreter agree on every version: a parameter is listed there,
+    whatever else the version does with the names a comprehension
+    binds.
+    """
+    argument_count = code.co_argcount + code.co_kwonlyargcount
+    return name in code.co_varnames[:argument_count]
+
+
 def test_every_binding_form_the_check_reads_is_the_way_the_interpreter_binds_it() -> None:
     """The whole list of forms is walked, and the check agrees with it.
 
@@ -1453,10 +1542,34 @@ def test_every_binding_form_the_check_reads_is_the_way_the_interpreter_binds_it(
         walked.append(form)
 
         code = _code_object(source, scope)
-        interpreter_local = name in code.co_varnames
+        raises = _runtime_raises_unbound_local(source, entry)
+
+        # Whether the form makes the name local is asked of the
+        # interpreter by running it, not by reading the code object.
+        # The code object's answer is version-dependent for the forms
+        # that involve a comprehension: from 3.12 a list comprehension
+        # is inlined and its iteration variable is listed among the
+        # enclosing scope's local names, and before 3.12 an
+        # assignment expression inside a comprehension binds the
+        # enclosing scope through a cell rather than through a local
+        # name. The interpreter does not behave that way either way --
+        # a read of that name before the comprehension runs is an
+        # UnboundLocalError on 3.10 and on 3.14 alike -- so the code
+        # object cannot be asked, and the interpreter is asked by
+        # running it instead.
+        #
+        # A parameter is the one form that makes a name local without
+        # an earlier read being able to be wrong: it is bound before
+        # the body runs. The scope's own code object is asked about
+        # that one, because there the code object and the interpreter
+        # agree on every version.
+        if _is_parameter(code, name):
+            interpreter_local = True
+        else:
+            interpreter_local = raises
         if interpreter_local != local:
             disagreements.append(
-                "%s: the interpreter's code object says the name is %s local to %s, "
+                "%s: the interpreter says the name is %s local to %s, "
                 "the docstring says it %s"
                 % (
                     form,
@@ -1468,7 +1581,6 @@ def test_every_binding_form_the_check_reads_is_the_way_the_interpreter_binds_it(
 
         findings = shadowed_reads(source)
         reported = any(name in finding for finding in findings)
-        raises = _runtime_raises_unbound_local(source, entry)
 
         if raises and not reported:
             disagreements.append(
