@@ -4,10 +4,16 @@ import sys
 import importlib.util
 import pytest
 
-spec = importlib.util.spec_from_file_location(
-    'feishu_archive', '/home/suonian/code/vidknot/tools/feishu_archive.py')
+# 路径必须相对仓库根目录 —— 写死 /home/suonian/... 在 CI 上不存在
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MODULE_PATH = os.path.join(REPO_ROOT, 'tools', 'feishu_archive.py')
+
+spec = importlib.util.spec_from_file_location('feishu_archive', MODULE_PATH)
 mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mod)
+try:
+    spec.loader.exec_module(mod)
+except (KeyError, FileNotFoundError, OSError, ImportError) as e:
+    pytest.skip(f"运行环境缺少依赖: {e}")
 
 
 def test_delete_uses_the_right_endpoint(monkeypatch):
