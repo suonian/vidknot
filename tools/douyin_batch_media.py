@@ -225,9 +225,24 @@ def llm(prompt, max_tokens=32000, timeout=420, tries=3):
 
 
 def transcript_seg(note):
-    """从笔记里取出「完整转录」段的正文。"""
-    ms = list(re.finditer(r'^#{1,2}\s*(?:完整转录|逐字稿).*$', note, re.M))
-    return note[ms[-1].end():] if ms else ''
+    """从笔记里取出「完整转录」段的正文。
+
+    标题写法不固定,实测见过这几种:
+      ## 完整转录（已修正）   ← LLM 实际输出,带括号后缀
+      ## 完整转录
+      ### 完整转录            ← 三级标题
+      ## 二、完整转录（已修正）  ← 带中文序号
+      # 逐字稿
+    所以标题正则要宽松:任意层级 + 可选前缀 + 关键词 + 任意后缀。
+    """
+    ms = list(re.finditer(r'^#{1,4}\s*[^\n]{0,12}?(?:完整转录|逐字稿|口播原文)[^\n]*$',
+                          note, re.M))
+    if not ms:
+        return ''
+    rest = note[ms[-1].end():]
+    # 逐字稿段到下一个标题为止
+    nxt = re.search(r'^#{1,4}\s+\S', rest, re.M)
+    return rest[:nxt.start()] if nxt else rest
 
 
 def transcript_complete(note, transcript_len):

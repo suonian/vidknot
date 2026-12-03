@@ -113,6 +113,29 @@ def test_transcript_complete_accepts_emoji_ending(mod):
     assert ok, why
 
 
+def test_transcript_seg_accepts_various_heading_styles(mod):
+    """LLM 的逐字稿标题写法不固定,都要能定位到。
+
+    实测踩到:「## 完整转录（已修正）」被当成"无逐字稿段",
+    白白触发一次 LLM 重试(每次 3 分钟)。
+    """
+    body = "这是完整的一句话。" * 30
+    for heading in [
+        '## 完整转录（已修正）',
+        '## 完整转录',
+        '### 完整转录',
+        '# 完整转录',
+        '## 二、完整转录（已修正）',
+        '## 逐字稿',
+        '## 口播原文',
+    ]:
+        note = f"# 标题\n\n## 其它章节\n\n内容\n\n{heading}\n\n{body}"
+        seg = mod.transcript_seg(note)
+        assert seg.strip(), f'标题 {heading!r} 没定位到逐字稿段'
+        ok, why = mod.transcript_complete(note, len(body))
+        assert ok, f'标题 {heading!r} 校验失败: {why}'
+
+
 def test_transcript_complete_rejects_missing_segment(mod):
     note = "## 核心信息\n只有摘要,没有逐字稿段"
     ok, why = mod.transcript_complete(note, 500)

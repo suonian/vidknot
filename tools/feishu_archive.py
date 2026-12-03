@@ -133,8 +133,10 @@ class Feishu:
 
         body = '\n'.join(t for _, t in paras)
         seg = ''
+        # 标题写法不固定:「## 完整转录（已修正）」「### 完整转录」「## 二、完整转录」
+        # 都要认,所以只要求标题块里含关键词。
         for i, (bt, t) in enumerate(paras):
-            if bt in (3, 4, 5, 6, 7, 8, 9, 10, 11) and re.search(r'完整转录|逐字稿', t):
+            if bt in (3, 4, 5, 6, 7, 8, 9, 10, 11) and re.search(r'完整转录|逐字稿|口播原文', t):
                 seg = '\n'.join(x for _, x in paras[i + 1:])
                 break
         # 结尾判定要剥掉尾部空白和表情,否则"我们下期见。😊"会被误判成截断
