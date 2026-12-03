@@ -241,8 +241,12 @@ def transcript_complete(note, transcript_len):
         return False, '无逐字稿段'
     if transcript_len and len(seg) < transcript_len * 0.85:
         return False, f'逐字稿仅 {len(seg)} 字符,转录 {transcript_len} 字符(覆盖率 {len(seg)/transcript_len:.0%})'
-    if not re.search(r'[。！？」）\.]\s*$', seg.rstrip()):
-        return False, f'逐字稿尾部截断: …{seg.rstrip()[-40:]}'
+    # 结尾判定:逐字稿必须以句末标点结束。但结尾常带表情符号
+    # (如"我们下期见。😊"),要先剥掉尾部的空白和表情再看。
+    tail = seg.rstrip()
+    tail = re.sub(r'[\s\U0001F300-\U0001FAFF\U00002600-\U000027BF️]+$', '', tail)
+    if not re.search(r'[。！？」）\.]$', tail):
+        return False, f'逐字稿尾部截断: …{tail[-40:]}'
     return True, ''
 
 

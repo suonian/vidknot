@@ -105,6 +105,14 @@ def test_transcript_complete_accepts_healthy_note(mod):
     assert ok, why
 
 
+def test_transcript_complete_accepts_emoji_ending(mod):
+    """结尾带表情符号("我们下期见。😊")也算完整 —— 不能误判成截断。"""
+    body = "这是完整的一句话。" * 30 + "我是亚力,我们下期见。😊"
+    note = f"## 完整转录（已修正）\n\n{body}"
+    ok, why = mod.transcript_complete(note, len(body))
+    assert ok, why
+
+
 def test_transcript_complete_rejects_missing_segment(mod):
     note = "## 核心信息\n只有摘要,没有逐字稿段"
     ok, why = mod.transcript_complete(note, 500)
