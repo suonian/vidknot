@@ -362,10 +362,13 @@ def _run_cli_impl(args):
     cache = CacheManager.from_config()
     if not args.no_cache:
         cached = cache.get(url, mode)
-        if cached:
+        need_fw = destination in ("fw", "fw_file")
+        if cached and not (need_fw and not (cached.get("fw_transcription") or "").strip()):
             logger.info("命中缓存!")
             result = cached
         else:
+            if cached and need_fw:
+                logger.info("命中缓存但缺少 FW 段，按需补跑并回写缓存...")
             result = process_video(url, mode, args.language, args=args)
             cache.set(url, mode, result)
     else:
