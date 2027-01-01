@@ -197,3 +197,85 @@ class TestRunCliImplFwDestination:
 
             # 校验:FasterWhisperASR 不应被调用
             mock_fw.assert_not_called()
+
+    def test_fw_cache_hit_without_fw_transcription_reprocesses_and_updates_cache(
+        self, capsys
+    ):
+        """缓存命中但缺少 fw_transcription 时,destination=fw 应补跑并回写缓存(issue #13)"""
+        stale_cached = {"transcription": "SF", "markdown": "笔记"}
+        fresh_result = {
+            "transcription": "SF",
+            "markdown": "笔记",
+            "fw_transcription": "[  0.0s -   2.0s] 补跑 FW 段",
+        }
+        mock_args = self._make_args(destination="fw", raw=True)
+        mock_args.no_cache = False
+
+        mock_cache = MagicMock()
+        mock_cache.get.return_value = stale_cached
+
+        with patch("vidknot.utils.cache_manager.CacheManager.from_config", return_value=mock_cache), \
+             patch.object(__main__, "process_video", return_value=fresh_result) as mock_proc:
+            try:
+                __main__._run_cli_impl(mock_args)
+            except SystemExit:
+                pass
+
+        mock_proc.assert_called_once()
+        mock_cache.set.assert_called_once_with(mock_args.url, "raw", fresh_result)
+        captured = capsys.readouterr()
+        assert "补跑 FW 段" in captured.out
+
+    def test_fw_file_cache_hit_without_fw_transcription_writes_fw_file(self, tmp_path):
+        """缓存命中但缺少 fw_transcription 时,destination=fw_file 应补跑并写出 *.fw.txt(issue #13)"""
+        stale_cached = {"transcription": "SF", "markdown": "笔记"}
+        fresh_result = {
+            "transcription": "SF",
+            "markdown": "笔记",
+            "fw_transcription": "[  0.0s -   2.0s] 文件 FW 段",
+        }
+        output_path = tmp_path / "note.md"
+        mock_args = self._make_args(
+            destination="fw_file", output=str(output_path), raw=True
+        )
+        mock_args.no_cache = False
+
+        mock_cache = MagicMock()
+        mock_cache.get.return_value = stale_cached
+
+        with patch("vidknot.utils.cache_manager.CacheManager.from_config", return_value=mock_cache), \
+             patch.object(__main__, "process_video", return_value=fresh_result) as mock_proc:
+            try:
+                __main__._run_cli_impl(mock_args)
+            except SystemExit:
+                pass
+
+        mock_proc.assert_called_once()
+        mock_cache.set.assert_called_once_with(mock_args.url, "raw", fresh_result)
+        fw_path = output_path.with_suffix(".fw.txt")
+        assert fw_path.exists()
+        assert "文件 FW 段" in fw_path.read_text(encoding="utf-8")
+
+    def test_fw_cache_hit_with_fw_transcription_uses_cache_directly(self, capsys):
+        """缓存已含 fw_transcription 时,destination=fw 直接复用缓存不重复处理"""
+        valid_cached = {
+            "transcription": "SF",
+            "markdown": "笔记",
+            "fw_transcription": "[  0.0s -   1.0s] 已缓存 FW 段",
+        }
+        mock_args = self._make_args(destination="fw", raw=True)
+        mock_args.no_cache = False
+
+        mock_cache = MagicMock()
+        mock_cache.get.return_value = valid_cached
+
+        with patch("vidknot.utils.cache_manager.CacheManager.from_config", return_value=mock_cache), \
+             patch.object(__main__, "process_video") as mock_proc:
+            try:
+                __main__._run_cli_impl(mock_args)
+            except SystemExit:
+                pass
+
+        mock_proc.assert_not_called()
+        captured = capsys.readouterr()
+        assert "已缓存 FW 段" in captured.out
